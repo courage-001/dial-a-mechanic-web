@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dial a Mechanic</title>
+<style>
+:root{--bg:#f6f3ee;--card:#fff;--ink:#1d1d1f;--mut:#6b6b70;--acc:#e8590c;--acc2:#1f2937;--line:#e5e0d8;--ok:#2f9e44;--star:#f59f00;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121316;--card:#1c1e22;--ink:#f2f2f3;--mut:#9a9aa2;--line:#2c2f35;--acc2:#e5e7eb;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121316;--card:#1c1e22;--ink:#f2f2f3;--mut:#9a9aa2;--line:#2c2f35;--acc2:#e5e7eb;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+.wrap{max-width:720px;margin:0 auto;padding:16px}
+header{display:flex;align-items:center;justify-content:space-between;padding:8px 0 16px}
+.logo{font-weight:800;font-size:20px;letter-spacing:-.3px}.logo span{color:var(--acc)}
+.btn{border:0;border-radius:12px;padding:12px 16px;font-size:15px;font-weight:600;cursor:pointer;background:var(--acc);color:#fff}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.sm{padding:8px 12px;font-size:13px}
+.hero{padding:20px 0 8px}.hero h1{font-size:30px;line-height:1.15;margin:0 0 8px}.hero p{color:var(--mut);margin:0 0 20px}
+.grid{display:grid;gap:12px}
+.role{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;text-align:left;cursor:pointer;color:var(--ink);font:inherit;width:100%}
+.role b{display:block;font-size:18px;margin:6px 0 4px}.role small{color:var(--mut)}.role .ic{font-size:30px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}
+label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
+input,select,textarea{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+textarea{min-height:80px;resize:vertical}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:7px 12px;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:13px;cursor:pointer}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.name{font-weight:700;font-size:17px}.mut{color:var(--mut);font-size:13px}
+.stars{color:var(--star);letter-spacing:1px}
+.tag{display:inline-block;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:2px 8px;font-size:12px;margin:6px 6px 0 0}
+.badge{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;background:rgba(47,158,68,.15);color:var(--ok)}
+.badge.off{background:rgba(120,120,120,.15);color:var(--mut)}
+.rev{border-top:1px solid var(--line);padding:10px 0;font-size:14px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center;z-index:20}
+.modal.on{display:flex}.sheet{background:var(--card);width:100%;max-width:560px;border-radius:20px 20px 0 0;padding:20px 20px calc(20px + env(safe-area-inset-bottom,0px));max-height:90vh;overflow:auto}
+.pick{font-size:34px;cursor:pointer;color:var(--line);user-select:none}.pick.on{color:var(--star)}
+.notice{background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:16px;color:var(--mut);font-size:14px}
+.hide{display:none}
+.top{display:flex;gap:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div class="logo">Dial a <span>Mechanic</span></div><div class="top"><button class="btn ghost sm hide" id="switch">Switch side</button></div></header>
+<div id="app"></div>
+</div>
+
+<div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+
+<script>
+const CITIES=["Harare","Bulawayo","Mutare","Gweru","Masvingo","Chitungwiza","Kwekwe","Kadoma","Victoria Falls","Other"];
+const SKILLS=["Engine","Brakes","Electrical","Gearbox","Suspension","Tyres","Diagnostics","Air-con","Panel & paint","Trucks"];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let db=null,uid=null,role=null,mine=null,mechs=[],reviews=[],filt={q:"",city:"",skill:""},skills=[];
+
+function stars(n){n=Math.round(n||0);return "★".repeat(n)+"☆".repeat(5-n)}
+function avg(id){const r=reviews.filter(x=>x.mid===id);return r.length?{a:r.reduce((s,x)=>s+x.stars,0)/r.length,n:r.length}:{a:0,n:0}}
+
+async function init(){
+  try{
+    const user=await claude.use("user");db=await claude.use("db");
+    if(user&&db){uid=await user.id()}
+  }catch(e){}
+  if(!db||!uid){$("#app").innerHTML='<div class="notice"><b>Sign in to continue.</b><br>Open this page while signed in to Claude so mechanics and customers can log in and keep their details and reviews.</div>';return}
+  try{
+    const p=await db.doc("data/users/"+uid+"/profile").get();
+    if(p.exists)role=p.data().role;
+    db.collection("mechanics").onSnapshot(s=>{mechs=s.docs.map(d=>({id:d.id,...d.data()}));mine=mechs.find(m=>m.id===uid)||null;render()});
+    db.collection("reviews").onSnapshot(s=>{reviews=s.docs.map(d=>({id:d.id,...d.data()}));render()});
+  }catch(e){}
+  render();
+}
+
+async function setRole(r){role=r;try{await db.doc("data/users/"+uid+"/profile").set({role:r})}catch(e){}render()}
+$("#switch").onclick=async()=>{role=null;try{await db.doc("data/users/"+uid+"/profile").delete()}catch(e){}render()};
+
+function render(){
+  if(!db||!uid)return;
+  $("#switch").classList.toggle("hide",!role);
+  if(!role)return home();
+  role==="mechanic"?mechanicView():customerView();
+}
+
+function home(){
+  $("#app").innerHTML=`<div class="hero"><h1>Find a trusted mechanic, one call away.</h1><p>Choose how you want to use Dial a Mechanic.</p></div>
+  <div class="grid">
+  <button class="role" id="rm"><span class="ic">🔧</span><b>I’m a mechanic</b><small>Log in, list your skills, location and rates, and get called by customers.</small></button>
+  <button class="role" id="rc"><span class="ic">🚗</span><b>I need a mechanic</b><small>Browse mechanics near you, call them and leave a review.</small></button></div>`;
+  $("#rm").onclick=()=>setRole("mechanic");$("#rc").onclick=()=>setRole("customer");
+}
+
+function mechanicView(){
+  const m=mine||{name:"",phone:"",city:"Harare",years:"",rate:"",bio:"",skills:[],avail:true};
+  skills=m.skills.slice();
+  const st=mine?avg(uid):{a:0,n:0};
+  const myRev=reviews.filter(r=>r.mid===uid).sort((a,b)=>b.ts-a.ts);
+  $("#app").innerHTML=`<div class="card"><div class="row"><div class="name">Mechanic profile</div>${mine?`<span class="badge ${m.avail?"":"off"}">${m.avail?"Available":"Unavailable"}</span>`:""}</div>
+  <div class="mut">Customers see these details in the directory.</div>
+  <label>Full name or garage name</label><input id="f_name" value="${esc(m.name)}">
+  <label>Phone number</label><input id="f_phone" type="tel" placeholder="+263 77 000 0000" value="${esc(m.phone)}">
+  <label>City</label><select id="f_city">${CITIES.map(c=>`<option ${c===m.city?"selected":""}>${c}</option>`).join("")}</select>
+  <label>Specialties</label><div class="chips" id="f_skills">${SKILLS.map(s=>`<button type="button" class="chip ${skills.includes(s)?"on":""}" data-s="${s}">${s}</button>`).join("")}</div>
+  <label>Years of experience</label><input id="f_years" type="number" min="0" value="${esc(m.years)}">
+  <label>Call-out fee (USD)</label><input id="f_rate" type="number" min="0" value="${esc(m.rate)}">
+  <label>About you</label><textarea id="f_bio" placeholder="What you fix, tools, whether you come to the customer…">${esc(m.bio)}</textarea>
+  <label><input type="checkbox" id="f_av" style="width:auto" ${m.avail?"checked":""}> Available for calls now</label>
+  <p id="msg" class="mut"></p><button class="btn" id="save">Save my details</button></div>
+  ${mine?`<div class="card"><div class="name">My reviews</div><div class="mut">${st.n?`<span class="stars">${stars(st.a)}</span> ${st.a.toFixed(1)} from ${st.n} review${st.n>1?"s":""}`:"No reviews yet."}</div>${myRev.map(r=>`<div class="rev"><span class="stars">${stars(r.stars)}</span> <b>${esc(r.who)}</b><div>${esc(r.text)}</div></div>`).join("")}</div>`:""}`;
+  document.querySelectorAll("#f_skills .chip").forEach(c=>c.onclick=()=>{const s=c.dataset.s;skills=skills.includes(s)?skills.filter(x=>x!==s):[...skills,s];c.classList.toggle("on")});
+  $("#save").onclick=async()=>{
+    const d={name:$("#f_name").value.trim(),phone:$("#f_phone").value.trim(),city:$("#f_city").value,skills,years:+$("#f_years").value||0,rate:+$("#f_rate").value||0,bio:$("#f_bio").value.trim(),avail:$("#f_av").checked};
+    if(!d.name||!d.phone){$("#msg").textContent="Please add your name and phone number.";return}
+    try{await db.doc("mechanics/"+uid).set(d);$("#msg").textContent="Saved. You’re live in the directory."}catch(e){$("#msg").textContent="Could not save. Try again."}
+  };
+}
+
+function customerView(){
+  $("#app").innerHTML=`<div class="card"><input id="q" placeholder="Search by name or problem…" value="${esc(filt.q)}">
+  <div class="row" style="margin-top:10px"><select id="c" style="flex:1"><option value="">All cities</option>${CITIES.map(c=>`<option ${c===filt.city?"selected":""}>${c}</option>`).join("")}</select>
+  <select id="s" style="flex:1"><option value="">All skills</option>${SKILLS.map(c=>`<option ${c===filt.skill?"selected":""}>${c}</option>`).join("")}</select></div></div><div id="list"></div>`;
+  $("#q").oninput=e=>{filt.q=e.target.value;list()};$("#c").onchange=e=>{filt.city=e.target.value;list()};$("#s").onchange=e=>{filt.skill=e.target.value;list()};
+  list();
+}
+
+function list(){
+  const q=filt.q.toLowerCase();
+  const rows=mechs.filter(m=>(!filt.city||m.city===filt.city)&&(!filt.skill||(m.skills||[]).includes(filt.skill))&&(!q||(m.name+" "+m.bio+" "+(m.skills||[]).join(" ")).toLowerCase().includes(q)))
+    .sort((a,b)=>(b.avail-a.avail)||(avg(b.id).a-avg(a.id).a));
+  $("#list").innerHTML=rows.length?rows.map(m=>{const s=avg(m.id);return `<div class="card"><div class="row"><div><div class="name">${esc(m.name)}</div><div class="mut">${esc(m.city)} · ${m.years||0} yrs · $${m.rate||0} call-out</div></div><span class="badge ${m.avail?"":"off"}">${m.avail?"Available":"Busy"}</span></div>
+  <div style="margin-top:6px"><span class="stars">${stars(s.a)}</span> <span class="mut">${s.n?s.a.toFixed(1)+" ("+s.n+")":"No reviews yet"}</span></div>
+  <div>${(m.skills||[]).map(x=>`<span class="tag">${esc(x)}</span>`).join("")}</div>
+  ${m.bio?`<p style="margin:10px 0 0">${esc(m.bio)}</p>`:""}
+  <div class="row" style="margin-top:12px"><a class="btn sm" style="text-decoration:none" href="tel:${esc(m.phone.replace(/[^\d+]/g,""))}">📞 Call ${esc(m.phone)}</a>
+  <span><button class="btn ghost sm" data-r="${m.id}">Reviews</button> ${m.id!==uid?`<button class="btn ghost sm" data-w="${m.id}">Write review</button>`:""}</span></div></div>`}).join(""):'<div class="notice">No mechanics match yet. Mechanics who sign up will appear here.</div>';
+  document.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>writeReview(b.dataset.w));
+  document.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>showReviews(b.dataset.r));
+}
+
+function open_(h){$("#sheet").innerHTML=h;$("#modal").classList.add("on")}
+function close_(){$("#modal").classList.remove("on")}
+$("#modal").onclick=e=>{if(e.target.id==="modal")close_()};
+
+function showReviews(id){
+  const m=mechs.find(x=>x.id===id),r=reviews.filter(x=>x.mid===id).sort((a,b)=>b.ts-a.ts);
+  open_(`<div class="name">${esc(m.name)}</div>${r.length?r.map(x=>`<div class="rev"><span class="stars">${stars(x.stars)}</span> <b>${esc(x.who)}</b><div>${esc(x.text)}</div></div>`).join(""):'<p class="mut">No reviews yet.</p>'}<br><button class="btn ghost" id="cl">Close</button>`);
+  $("#cl").onclick=close_;
+}
+
+function writeReview(id){
+  const m=mechs.find(x=>x.id===id);let n=0;
+  open_(`<div class="name">Review ${esc(m.name)}</div><div id="pk" style="margin:8px 0">${[1,2,3,4,5].map(i=>`<span class="pick" data-i="${i}">★</span>`).join("")}</div>
+  <label>Your name</label><input id="w_who" placeholder="e.g. Tendai">
+  <label>How was the service?</label><textarea id="w_t"></textarea><p id="wm" class="mut"></p>
+  <div class="row"><button class="btn ghost" id="cl">Cancel</button><button class="btn" id="sub">Submit review</button></div>`);
+  document.querySelectorAll(".pick").forEach(p=>p.onclick=()=>{n=+p.dataset.i;document.querySelectorAll(".pick").forEach(x=>x.classList.toggle("on",+x.dataset.i<=n))});
+  $("#cl").onclick=close_;
+  $("#sub").onclick=async()=>{
+    const who=$("#w_who").value.trim(),text=$("#w_t").value.trim();
+    if(!n||!who){$("#wm").textContent="Please pick a star rating and add your name.";return}
+    try{await db.doc("reviews/"+crypto.randomUUID()).set({mid:id,aid:uid,who,text,stars:n,ts:Date.now()});close_()}catch(e){$("#wm").textContent="Could not submit. You may need edit access to leave a review."}
+  };
+}
+init();
+</script>
+</body>
+</html>
